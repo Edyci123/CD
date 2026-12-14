@@ -1,9 +1,11 @@
 """PCam loading: images either streamed once into GPU memory, or memory-mapped from a one-time
 .npy copy; plus nested label-budget subsets."""
+import re
 from pathlib import Path
 
 import h5py
 import numpy as np
+import pandas as pd
 import torch
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -71,15 +73,40 @@ def load_split(split: str, data_dir: Path = DATA_DIR, limit: int = 0, device=Non
     return x, y
 
 
-def label_budget_indices(y: np.ndarray, frac: float, seed: int = 0) -> np.ndarray:
-    """Stratified subset of size ~frac*N. Nested across fractions for a fixed seed
-    (the 10% subset is contained in the 25% subset), so budgets differ only in size."""
+def centre_of(wsi: str) -> str:
+    """CAMELYON16 training slides: RUMC = tumor_001-070 + normal_001-100 (+ tumor_111, renamed from
+    normal_086); UMCU = tumor_071-110 + normal_101-160. Test slides are a mix of both and not labelled."""
+    m = re.match(r"camelyon16_train_(tumor|normal)_(\d+)", wsi)
+    if not m:
+        return "test (mixed)"
+    kind, n = m.group(1), int(m.group(2))
+    if kind == "tumor":
+        return "RUMC" if n <= 70 or n == 111 else "UMCU"
+    return "RUMC" if n <= 100 else "UMCU"
+
+
+def load_meta(split: str, data_dir: Path = DATA_DIR) -> pd.DataFrame:
+    """PCam metadata (source slide, coordinates) plus the hospital of each patch's slide."""
+    m = pd.read_csv(Path(data_dir) / f"camelyonpatch_level_2_split_{split}_meta.csv", index_col=0)
+    m["centre"] = m.wsi.map(centre_of)
+    return m
+
+
+def centre_indices(split: str, centre: str, data_dir: Path = DATA_DIR) -> np.ndarray:
+    """Indices of the patches of `split` that come from hospital `centre` (RUMC or UMCU)."""
+    return np.flatnonzero(load_meta(split, data_dir).centre.values == centre)
+
+
+def label_budget_indices(y: np.ndarray, frac: float, seed: int = 0, pool: np.ndarray = None) -> np.ndarray:
+    """Stratified subset of size ~frac*N of `pool` (default: all indices). Nested across fractions
+    for a fixed seed (the 10% subset is contained in the 25% subset), so budgets differ only in size."""
+    pool = np.arange(len(y)) if pool is None else np.asarray(pool)
     if frac >= 1.0:
-        return np.arange(len(y))
+        return pool
     rng = np.random.default_rng(seed)
     keep = []
-    for c in np.unique(y):
-        idx = np.flatnonzero(y == c)
+    for c in np.unique(y[pool]):
+        idx = pool[y[pool] == c]
         idx = idx[rng.permutation(len(idx))]
         keep.append(idx[: int(round(frac * len(idx)))])
     return np.sort(np.concatenate(keep))
