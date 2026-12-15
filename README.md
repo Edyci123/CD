@@ -15,7 +15,16 @@ The report is at `reports/m2/m2_report.pdf` (its source is `m2_report.tex`).
 
 ## M3: Own contribution (stain robustness, unseen hospital, label budget)
 
-Run `colab_m3.ipynb` in Colab (Runtime → Run all, T4 GPU, about 2 h; resumable after a disconnect). It trains the runs below, evaluates them, and copies tables and figures to `MyDrive/DSM_PCam/m3_results`.
+The report is at `reports/m3/m3_report.pdf` (source `m3_report.tex`; all numbers in `reports/m3/results.json`).
+
+| Model (ImageNet init unless noted) | Clean test AUC [95% CI] | + D4 TTA | Worst shift (HSV level 4) |
+|---|---|---|---|
+| Geometric aug. (M2 baseline, seed 0 / 1) | 0.931 / 0.948 | 0.937 / 0.955 | 0.613 / 0.696 |
+| + HED/HSV colour aug. (seed 0 / 1) | 0.950 / 0.952 | 0.958 / 0.958 | 0.918 / 0.922 |
+| Trained on RUMC only, tested on unseen UMCU: geometric / + colour | 0.506 / 0.928 | | |
+| From scratch, 100% labels / ImageNet, 10% labels | 0.876 / 0.921 | 0.883 / 0.933 | |
+
+To reproduce, run `colab_m3.ipynb` in Colab (Runtime → Run all, T4 GPU, about 2 h; resumable after a disconnect). It trains the runs below, evaluates them, and copies tables and figures to `MyDrive/DSM_PCam/m3_results`.
 
 | Run | Question | Change from the M2 baseline |
 |---|---|---|

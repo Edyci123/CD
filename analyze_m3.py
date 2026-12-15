@@ -114,9 +114,14 @@ def main():
     ap.add_argument("--runs", default="runs")
     ap.add_argument("--limit", type=int, default=0, help="debug: match evaluate.py --limit")
     ap.add_argument("--examples", help="test_x.h5 path: only draw the shift-example figure")
+    ap.add_argument("--report-figure", nargs=2, metavar=("RESULTS_JSON", "TEST_X_H5"),
+                    help="only draw the combined report figure from results.json")
     a = ap.parse_args()
     global LIMIT
     LIMIT = a.limit
+    if a.report_figure:
+        OUT.mkdir(parents=True, exist_ok=True)
+        return report_figure(*a.report_figure)
     if a.examples:
         OUT.mkdir(parents=True, exist_ok=True)
         return shift_examples(a.examples)
@@ -206,7 +211,7 @@ def figures(runs, R):
                         ms=3, capsize=2, color=c, label=f"{init} init")
         ax.set(xscale="log", xticks=[10, 25, 100], xticklabels=["10%", "25%", "100%"],
                xlabel="training labels used", ylabel="test AUC")
-        ax.legend(frameon=False)
+        ax.legend(frameon=False, loc="lower right")
         fig.tight_layout(); fig.savefig(OUT / "fig_rq2_budget.png", dpi=200); plt.close(fig)
 
 
@@ -232,6 +237,52 @@ def shift_examples(test_x_path, idx=(5,)):
                     a.set_ylabel({"hed": "HED", "hsv": "HSV", "stainvec": "stain col."}[fam], fontsize=7)
     fig.subplots_adjust(wspace=0.04, hspace=0.04, left=0.06, right=0.99, top=0.91, bottom=0.01)
     fig.savefig(OUT / "fig_shift_examples.png", dpi=200); plt.close(fig)
+
+
+def report_figure(results_json, test_x_path, idx=5):
+    """Report figure: one test patch under every shift (left) and RQ1 AUC curves (right), drawn from
+    results.json, so it needs no predictions."""
+    import h5py
+    import torch
+    R = json.loads(Path(results_json).read_text())["runs"]
+    with h5py.File(test_x_path, "r") as f:
+        x = torch.from_numpy(f["x"][idx : idx + 1]).permute(0, 3, 1, 2).float() / 255
+    plt.rcParams.update({"font.size": 7, "axes.spines.top": False, "axes.spines.right": False})
+    fig = plt.figure(figsize=(7.16, 1.75))
+    gs = fig.add_gridspec(3, 8, width_ratios=[0.56, 0.56, 0.56, 0.56, 0.56, 0.8, 3.2, 3.2], wspace=0.06, hspace=0.06,
+                          left=0.03, right=0.995, top=0.88, bottom=0.2)
+    short = {"hed": "HED", "hsv": "HSV", "stainvec": "stain col."}
+    for fi, fam in enumerate(FAMILIES):
+        for li, lvl in enumerate((0, *LEVELS)):
+            xi = x if lvl == 0 else apply_shift(x, fam, shift_params(fam, lvl, 32768), slice(idx, idx + 1))
+            a = fig.add_subplot(gs[fi, li])
+            a.imshow(xi[0].permute(1, 2, 0).numpy()); a.set_xticks([]); a.set_yticks([])
+            for sp in a.spines.values():
+                sp.set_visible(True); sp.set_linewidth(0.4)
+            if fi == 0:
+                a.set_title(str(lvl), fontsize=6, pad=2)
+            if li == 0:
+                a.set_ylabel(short[fam], fontsize=6)
+    fig.text(0.125, 0.95, "(a) shift level", ha="center", fontsize=7)
+    col = {"geo": "#4C72B0", "geo+color": "#DD8452"}
+    lab = {"geo": "geometric only", "geo+color": "+ HED/HSV colour"}
+    xs = [0, *LEVELS]
+    inner = gs[:, 6:].subgridspec(1, 3, wspace=0.12)
+    for i, f in enumerate(FAMILIES):
+        a = fig.add_subplot(inner[0, i])
+        for k, names in RQ1.items():
+            c = np.array([R[n]["shift_auc"][f] for n in names if n in R])
+            a.plot(xs, c.mean(0), "o-", ms=2.5, lw=1.2, color=col[k], label=lab[k])
+            a.fill_between(xs, c.min(0), c.max(0), color=col[k], alpha=0.2, lw=0)
+        a.axvline(2, ls=":", c="gray", lw=0.7)
+        a.set(title=f"({'bcd'[i]}) {FAMILY_NAME[f]}", xlabel="shift level", xticks=xs, ylim=(0.58, 0.97))
+        a.title.set_fontsize(7)
+        if i:
+            a.set_yticklabels([])
+        else:
+            a.set_ylabel("test AUC")
+            a.legend(frameon=False, loc="lower left", fontsize=6)
+    fig.savefig(OUT / "fig_m3_shift.png", dpi=300); plt.close(fig)
 
 
 if __name__ == "__main__":

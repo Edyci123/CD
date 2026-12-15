@@ -1,0 +1,126 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Beyond In-Distribution AUC: Stain-Shift Robustness, Unseen-Hospital Generalisation and Label Efficiency of a CNN for Lymph Node Metastasis Detection}
+
+\author{\IEEEauthorblockN{Eduard Bicu, Mihnea Zamfir}
+\IEEEauthorblockA{Faculty of Automatic Control and Computers\\
+National University of Science and Technology POLITEHNICA Bucharest, Romania}}
+
+\maketitle
+
+\begin{abstract}
+PatchCamelyon results are reported as one in-distribution AUC. We test the M2 ResNet-18 under 12 graded colour/stain shifts, on a hospital never seen in training, and with fewer labels at equal compute. Stain-aware HED/HSV colour augmentation leaves clean AUC unchanged but raises AUC under the strongest shifts by 0.13--0.31. Trained on one hospital without it, the model reaches 0.953 on that hospital but 0.506 (chance) on the other; with it, 0.928. With test-time augmentation it reaches 0.958, between the published DenseNet (0.955) and P4M (0.963). ImageNet initialisation with 10\% of the labels beats training from scratch with all of them.
+\end{abstract}
+
+\section{Contribution and Motivation}
+PatchCamelyon (PCam)~\cite{veeling2018} is usually scored on test patches from the same two hospitals as the training data. Our M2 audit showed why this can mislead: colour alone gives an AUC of 0.870 and the two CAMELYON16 hospitals~\cite{bejnordi2017} stain differently. Robustness to such non-biological variation is the main open gap even for foundation models~\cite{komen2026}. Rather than chase in-distribution AUC, we add four things to the baseline:
+\begin{enumerate}
+\item \textit{A graded stain-shift benchmark}: 12 seeded copies of the test set: three families (HED stain amount, HSV colour, rotated stain colours) at four levels. No augmentation of ours produces the third family.
+\item \textit{An unseen-hospital protocol inside PCam}: using the hospital we recovered for every patch from slide names (M2), we train and select on Radboud UMC (RUMC) only and test on all 113,497 patches from UMC Utrecht (UMCU), a real scanner and staining shift.
+\item \textit{RQ1}: HED~\cite{tellez2019} plus HSV colour augmentation vs.\ geometric augmentation alone.
+\item \textit{RQ2}: ImageNet vs.\ random initialisation with 10, 25 and 100\% of the labels, all with the same 10,240 steps, so fewer labels does not mean less training.
+\end{enumerate}
+We also add dihedral test-time augmentation (TTA), a threshold set on validation for 90\% sensitivity, and slide-level bootstrap statistics.
+
+\textit{Difference from prior work.} Veeling \textit{et al.}~\cite{veeling2018} build rotation equivariance into the network and evaluate in-distribution only; we get rotation invariance at inference through TTA and measure colour invariance, which their model does not address. Tellez \textit{et al.}~\cite{tellez2019} compared augmentations on real multi-centre data, where the relation between training augmentation and test shift is unknown; our benchmark controls it and runs on one GPU. Transfer-learning studies~\cite{raghu2019} usually fix the number of epochs, which ties the label budget to the amount of compute.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_m3_shift.png}
+\caption{(a) One test patch under the three shift families; level 2 equals the training augmentation strength. (b--d) RQ1: test AUC under increasing shift (ImageNet init, 100\% labels); lines are the mean of seeds 0 and 1, bands their range.}
+\label{fig:rq1}
+\end{figure*}
+
+\section{Methods}
+\textit{Training} is as in M2: torchvision ResNet-18~\cite{he2016} with one logit, AdamW (learning rate $3\cdot10^{-4}$), batch size 256, cosine schedule, fp16, random dihedral transforms, 10 epochs or 10,240 steps, checkpoint chosen by validation AUC, one test evaluation, on a Colab GPU.
+
+\textit{Colour augmentation.} Each patch is deconvolved into haematoxylin, eosin and residual optical densities~\cite{ruifrok2001}. Each concentration $c$ becomes $\alpha c+\beta$, with $\alpha\sim U(0.9,1.1)$ and $\beta\sim U(-0.1,0.1)$, and the patch is recomposed. HSV-style jitter then rotates hue by up to $\pm0.04$ of a turn and scales saturation by up to $\pm25\%$ and brightness and contrast by up to $\pm10\%$. Parameters are drawn per patch on the GPU.
+
+\textit{Shift benchmark.} Level 2 of each family matches the training strength and levels 3--4 are two and three times stronger (Fig.~\ref{fig:rq1}a). The stain-colour family rotates the H and E stain vectors by up to 5--30$^\circ$. Every model sees identical shifted images.
+
+\textit{Statistics.} We report test AUC with 95\% intervals from 1,000 resamples of the 129 test slides. Slides, not patches, are resampled, since patches of one slide are correlated and PCam contains duplicates; comparisons are paired on the same resamples.
+
+\section{Results}
+\textit{RQ1} (Table~\ref{tab:rq1}, Fig.~\ref{fig:rq1}). On clean test patches, colour augmentation gains $+0.019$ [$-0.007$, $+0.051$] AUC for seed 0 and $+0.005$ [$-0.005$, $+0.017$] for seed 1, neither significant. Under shift the gap opens: at level 4 it is $+0.14$ to $+0.19$ for HED, $+0.23$ to $+0.31$ for HSV, and $+0.13$ to $+0.18$ for the unseen stain-colour family. No bootstrap resample crosses zero. The geometric-only models already lose 0.04--0.08 AUC at level 2, a shift as mild as the training jitter.
+
+\textit{Unseen hospital} (Table~\ref{tab:hosp}). Trained on RUMC alone, the geometric-only model reaches 0.953 on RUMC validation patches but only 0.506 on UMCU. There it gives tumour patches a lower mean probability than normal ones (0.23 vs.\ 0.29) and at threshold 0.5 misses 81\% of the tumour patches. With colour augmentation it reaches 0.928 on UMCU ($\Delta=+0.42$ [$+0.37$, $+0.48$]).
+
+\textit{RQ2} (Table~\ref{tab:hosp}, bottom). ImageNet initialisation is ahead at every budget, by $+0.061$, $+0.073$ and $+0.055$ AUC, all significant. With 10\% of the labels it already reaches 0.921, more than training from scratch with all of them (0.876). Pretrained runs peak after 1,024 steps at 10\% and 25\% of the labels and overfit after that.
+
+\textit{Inference.} TTA adds 0.004--0.017 AUC to every run ($+0.006$ [$+0.003$, $+0.010$] for the baseline). For the RQ1 models, the threshold set for 90\% validation sensitivity gives only 81--84\% sensitivity on test (specificity 93--94\%): validation slides come from the training pool, so the threshold must be recalibrated at the target site. Removing the leaked slide \texttt{test\_049} changes no AUC by more than 0.005.
+
+\begin{table}[t]
+\caption{RQ1 test AUC. Shift columns: level 4. Rec/Spec: with TTA, at the threshold set on validation for 90\% sensitivity}
+\label{tab:rq1}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{1.5pt}
+\begin{tabular}{lcccccc}
+\toprule
+Augm. (seed) & Clean [95\% CI] & TTA & HED & HSV & Col. & Rec/Spec \\
+\midrule
+Geo (0)$^\ast$ & 0.931 [.897, .961] & 0.937 & 0.751 & 0.613 & 0.710 & .82/.93 \\
+Geo (1) & 0.948 [.932, .963] & 0.955 & 0.806 & 0.696 & 0.766 & .81/.94 \\
+Colour (0) & 0.950 [.929, .968] & \textbf{0.958} & 0.942 & 0.918 & 0.890 & .84/.94 \\
+Colour (1) & 0.952 [.937, .968] & \textbf{0.958} & 0.942 & 0.922 & 0.891 & .83/.94 \\
+\midrule
+DenseNet~\cite{veeling2018} & 0.955 & -- & -- & -- & -- & -- \\
+P4M~\cite{veeling2018} & 0.963 & -- & -- & -- & -- & -- \\
+\bottomrule
+\end{tabular}\\[2pt]
+{\scriptsize $^\ast$M2 baseline, rerun with the same configuration (M2 report: 0.928).}
+\end{table}
+
+\begin{table}[t]
+\caption{Top: unseen hospital (trained and selected on RUMC; UMCU = all 113,497 of its patches). Bottom: RQ2 test AUC (with TTA), 10,240 steps each}
+\label{tab:hosp}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{lccc}
+\toprule
+Augmentation & RUMC valid & UMCU [95\% CI] & Official test \\
+\midrule
+Geometric & 0.953 & 0.506 [.456, .550] & 0.688 \\
++ Colour & 0.940 & 0.928 [.902, .951] & 0.921 \\
+\midrule
+Init. & 10\% labels & 25\% labels & 100\% labels \\
+\midrule
+ImageNet & 0.921 (0.933) & 0.929 (0.939) & 0.931 (0.937) \\
+Scratch & 0.861 (0.878) & 0.855 (0.861) & 0.876 (0.883) \\
+$\Delta$ [95\% CI] & $+.061$ [.031, .094] & $+.073$ [.032, .123] & $+.055$ [.024, .091] \\
+\bottomrule
+\end{tabular}
+\label{tab:rq2}
+\end{table}
+
+
+\section{Analysis}
+\textit{Clean accuracy does not predict robustness.} The four RQ1 models differ by at most 0.021 AUC on clean data but by up to 0.31 under shift, and the RUMC-only model looks excellent on validation (0.953) while failing on the other hospital. This confirms on PCam what PathoROB~\cite{komen2026} found for foundation models: in-distribution scores hide reliance on site-specific colour. M2's colour-only baseline (AUC 0.870) shows how strong that shortcut is.
+
+\textit{Colour augmentation is nearly free and also stabilises training.} It never lowered clean AUC. It narrowed the seed-to-seed spread from 0.017 to 0.002 on clean data and from 0.083 to 0.004 under HSV level 4. It also helped on the stain-colour family that it never simulates, so the network learned a more colour-invariant representation rather than memorising the augmentation family. The real hospital shift was harsher than our strongest synthetic level (AUC drop 0.45 vs.\ at most 0.32), but the benchmark ranked the two strategies the same way, so it is a cheap but optimistic proxy.
+
+\textit{Comparison with the baseline and the state of the art.} Colour augmentation with TTA raises the M2 baseline from 0.928 to 0.958 without changing the architecture, above the DenseNet (0.955) and below P4M (0.963) of~\cite{veeling2018}. TTA gives part of the rotation invariance that P4M builds into the network. The slide-level intervals ($\pm0.02$--$0.03$) are wider than these differences, so the three are statistically indistinguishable on 129 test slides, a caveat that PCam leaderboards omit.
+
+\textit{Labels vs.\ pretraining.} ImageNet features, though not histological, were worth more than 90\% of the labels. Pretrained runs saturate early and overfit; scratch runs need more steps. Under shift, pretrained models are also more robust than scratch ones (HSV level 4: 0.61--0.71 vs.\ 0.56--0.59), but far less than with colour augmentation.
+
+\textit{Limitations.} Two hospitals, one architecture, few seeds. Next: CAMELYON17 and foundation models.
+
+\begin{thebibliography}{9}
+\bibitem{veeling2018} B. S. Veeling, J. Linmans, J. Winkens, T. Cohen, and M. Welling, ``Rotation equivariant CNNs for digital pathology,'' in \textit{Proc. MICCAI}, LNCS vol. 11071, 2018, pp. 210--218.
+\bibitem{bejnordi2017} B. E. Bejnordi \textit{et al.}, ``Diagnostic assessment of deep learning algorithms for detection of lymph node metastases in women with breast cancer,'' \textit{JAMA}, vol. 318, no. 22, pp. 2199--2210, 2017.
+\bibitem{komen2026} J. K\"omen \textit{et al.}, ``Towards robust foundation models for digital pathology,'' \textit{Nat. Commun.}, vol. 17, 5218, 2026.
+\bibitem{tellez2019} D. Tellez \textit{et al.}, ``Quantifying the effects of data augmentation and stain color normalization in convolutional neural networks for computational pathology,'' \textit{Med. Image Anal.}, vol. 58, 101544, 2019.
+\bibitem{raghu2019} M. Raghu, C. Zhang, J. Kleinberg, and S. Bengio, ``Transfusion: Understanding transfer learning for medical imaging,'' in \textit{Proc. NeurIPS}, vol. 32, 2019.
+\bibitem{he2016} K. He, X. Zhang, S. Ren, and J. Sun, ``Deep residual learning for image recognition,'' in \textit{Proc. IEEE CVPR}, 2016, pp. 770--778.
+\bibitem{ruifrok2001} A. C. Ruifrok and D. A. Johnston, ``Quantification of histochemical staining by color deconvolution,'' \textit{Anal. Quant. Cytol. Histol.}, vol. 23, no. 4, pp. 291--299, 2001.
+\end{thebibliography}
+
+\end{document}
